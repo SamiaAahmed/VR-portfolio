@@ -1,13 +1,13 @@
 import * as THREE from 'three';
-import { COLORS, DIM, HUD } from './constants.js';
-import { Interaction } from './Interaction.js';
-import { Book } from './Book.js';
-import { InfoWindow } from './InfoWindow.js';
-import { IntroPanel } from './IntroPanel.js';
-import { MenuHud } from './MenuHud.js';
-import { Boundary } from './Boundary.js';
-import { FloatingDecor } from './FloatingDecor.js';
-import { sfx } from './sound.js';
+import { COLORS, DIM, HUD } from './constants';
+import { Interaction } from './Interaction';
+import { Book } from './Book';
+import { InfoWindow } from './InfoWindow';
+import { IntroPanel } from './IntroPanel';
+import { MenuHud } from './MenuHud';
+import { Boundary } from './Boundary';
+import { FloatingDecor } from './FloatingDecor';
+import { sfx } from './sound';
 
 // Owns the renderer, the scene and the main loop. React only creates it, feeds it data and disposes it.
 export class JournalEngine {

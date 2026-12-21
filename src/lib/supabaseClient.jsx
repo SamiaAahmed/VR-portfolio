@@ -1,4 +1,4 @@
-// Use the client you already have in your portfolio (same Supabase project). This is the standard version if you need it.
+// Same Supabase project as your portfolio. Values come from the .env file in the project root.
 import { createClient } from '@supabase/supabase-js';
 
-export const supabase = createClient(import.meta.env.VITE_SUPABASE_URL, import.meta.env.VITE_SUPABASE_ANON_KEY);
+export const supabase = createClient(process.env.REACT_APP_SUPABASE_URL, process.env.REACT_APP_SUPABASE_ANON_KEY);

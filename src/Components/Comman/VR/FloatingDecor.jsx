@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { COLORS } from './constants.js';
-import { mulberry32, makeCanvasTexture, fillRR, rr, star, squiggle } from './draw.js';
+import { COLORS } from './constants';
+import { mulberry32, makeCanvasTexture, fillRR, rr, star, squiggle } from './draw';
 
 function tex(w, h, fn) {
   const c = document.createElement('canvas');

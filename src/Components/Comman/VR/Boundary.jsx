@@ -1,8 +1,8 @@
 import * as THREE from 'three';
-import { COLORS, FONTS, RING, HUD } from './constants.js';
-import { CanvasPanel } from './CanvasPanel.js';
-import { makeCanvasTexture, star, sparkle, fillRR } from './draw.js';
-import { sfx } from './sound.js';
+import { COLORS, FONTS, RING, HUD } from './constants';
+import { CanvasPanel } from './CanvasPanel';
+import { makeCanvasTexture, star, sparkle, fillRR } from './draw';
+import { sfx } from './sound';
 
 // The glowing circle on the floor. If the headset leaves it, the journal fades away and a warning follows the visitor's view.
 export class Boundary {

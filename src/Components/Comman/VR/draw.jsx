@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { COLORS, FONTS } from './constants.js';
+import { COLORS, FONTS } from './constants';
 
 // ---------- small helpers ----------
 export function mulberry32(a) {

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { XRControllerModelFactory } from 'three/addons/webxr/XRControllerModelFactory.js';
-import { COLORS } from './constants.js';
-import { haptic } from './sound.js';
+import { COLORS } from './constants';
+import { haptic } from './sound';
 
 const _m = new THREE.Matrix4();
 const shown = (o) => {

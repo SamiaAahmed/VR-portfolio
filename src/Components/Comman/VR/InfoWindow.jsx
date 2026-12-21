@@ -1,8 +1,8 @@
 import * as THREE from 'three';
-import { COLORS, FONTS, HUD } from './constants.js';
-import { CanvasPanel } from './CanvasPanel.js';
-import { sfx } from './sound.js';
-import { fillRR, rr, star, drawWrapped, drawImageCover, loadImage, makeCanvasTexture, catColor } from './draw.js';
+import { COLORS, FONTS, HUD } from './constants';
+import { CanvasPanel } from './CanvasPanel';
+import { sfx } from './sound';
+import { fillRR, rr, star, drawWrapped, drawImageCover, loadImage, makeCanvasTexture, catColor } from './draw';
 
 const WIN_W = 1.25; // metres
 const WIN_H = 0.82;

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { makeCanvasTexture } from './draw.js';
-import { sfx, haptic } from './sound.js';
+import { makeCanvasTexture } from './draw';
+import { sfx, haptic } from './sound';
 
 // A flat 3D panel whose picture is drawn with the 2D canvas API.
 // "regions" are clickable rectangles in canvas pixels. The same panel works with a mouse and with Quest controllers.
