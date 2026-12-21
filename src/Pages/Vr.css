@@ -1,0 +1,89 @@
+.vr {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  background: var(--color-navy);
+  color: var(--color-white);
+  font-family: var(--font-body);
+}
+.vr canvas {
+  display: block;
+  touch-action: none;
+}
+.vr_top {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 18px clamp(16px, 3vw, 32px);
+  pointer-events: none;
+}
+.vr_pill {
+  pointer-events: auto;
+  display: inline-block;
+  padding: 12px 24px;
+  border: 0;
+  border-radius: 99px;
+  background: var(--color-lime);
+  color: var(--color-ink);
+  font: 700 1rem var(--font-body);
+  text-decoration: none;
+  cursor: pointer;
+  transition: transform 0.25s, background 0.25s;
+}
+.vr_pill:hover:not(:disabled) {
+  background: var(--color-lime-hover);
+  transform: translateY(-2px) rotate(-1deg);
+}
+.vr_pill:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.vr_pill--ghost {
+  background: rgba(255, 255, 255, 0.14);
+  color: var(--color-white);
+}
+.vr_pill--ghost:hover {
+  background: rgba(255, 255, 255, 0.24);
+}
+.vr_pill:focus-visible {
+  outline: 3px solid var(--color-white);
+  outline-offset: 3px;
+}
+.vr_hint {
+  position: absolute;
+  left: 50%;
+  bottom: 18px;
+  z-index: 2;
+  translate: -50% 0;
+  max-width: calc(100% - 32px);
+  padding: 10px 20px;
+  border-radius: 99px;
+  background: rgba(10, 15, 85, 0.7);
+  color: rgba(255, 255, 255, 0.9);
+  font: 500 0.92rem var(--font-body);
+  text-align: center;
+  pointer-events: none;
+}
+.vr_state {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  text-align: center;
+  font: 800 clamp(1.4rem, 3vw, 2.2rem) var(--font-display);
+  pointer-events: none;
+}
+.vr_state small {
+  display: block;
+  margin-top: 10px;
+  color: rgba(255, 255, 255, 0.8);
+  font: 500 1rem var(--font-body);
+}
