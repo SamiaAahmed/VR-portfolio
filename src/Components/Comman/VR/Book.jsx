@@ -1,7 +1,7 @@
 import * as THREE from 'three';
-import { COLORS, BOOK, PAGE_PX, COVER_CROP } from './constants';
-import { CanvasPanel } from './CanvasPanel';
-import { sfx, haptic } from './sound';
+import { COLORS, BOOK, PAGE_PX, COVER_CROP } from './constants.jsx';
+import { CanvasPanel } from './CanvasPanel.jsx';
+import { sfx, haptic } from './sound.jsx';
 import {
   drawProjectPage,
   drawDecorPage,
@@ -12,7 +12,7 @@ import {
   fillRR,
   star,
   sparkle,
-} from './draw';
+} from './draw.jsx';
 
 const { W, H, COVER_W, COVER_H, GAP, SEG, FIXED_LEAVES: D } = BOOK;
 const PI = Math.PI;

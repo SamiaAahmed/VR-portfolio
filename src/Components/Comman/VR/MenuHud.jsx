@@ -1,8 +1,8 @@
 import * as THREE from 'three';
-import { COLORS, FONTS, HUD } from './constants.js';
-import { CanvasPanel } from './CanvasPanel.js';
-import { sfx } from './sound.js';
-import { fillRR, star } from './draw.js';
+import { COLORS, FONTS, HUD } from './constants';
+import { CanvasPanel } from './CanvasPanel';
+import { sfx } from './sound';
+import { fillRR, star } from './draw';
 
 const face = (obj) => {
   obj.lookAt(...HUD.eye);
