@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { BrowserRouter, Routes, Route, useLocation } from "react-router-dom";
+import { Routes, Route, useLocation } from "react-router-dom";
 import Home from "./Pages/Home";
 import About from "./Pages/About";
 import Projects from "./Pages/Projects";
@@ -44,10 +44,10 @@ function Layout() {
 
 function Routess() {
   return (
-    <BrowserRouter>
+    <>
       <Loader />
       <Layout />
-    </BrowserRouter>
+    </>
   );
 }
 

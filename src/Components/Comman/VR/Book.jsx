@@ -1,18 +1,9 @@
 import * as THREE from 'three';
-import { COLORS, BOOK, PAGE_PX, COVER_CROP } from './constants.jsx';
-import { CanvasPanel } from './CanvasPanel.jsx';
-import { sfx, haptic } from './sound.jsx';
-import {
-  drawProjectPage,
-  drawDecorPage,
-  drawCoverFallback,
-  drawCoverFromImage,
-  loadImage,
-  makeCanvasTexture,
-  fillRR,
-  star,
-  sparkle,
-} from './draw.jsx';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { COLORS, FONTS, BOOK, PAGE_PX, COVER_CROP } from './constants';
+import { CanvasPanel } from './CanvasPanel';
+import { sfx, haptic } from './sound';
+import { drawProjectPage, drawDecorPage, drawCover, drawCoverFromImage, loadImage, makeCanvasTexture, fillRR } from './draw';
 
 const { W, H, COVER_W, COVER_H, GAP, SEG, FIXED_LEAVES: D } = BOOK;
 const PI = Math.PI;
@@ -28,15 +19,15 @@ const easeOutBack = (t) => {
   const c3 = c1 + 1;
   return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2);
 };
-const BOW = 0.32; // how much a page belly-bends while flipping
-const TAB_COLORS = [COLORS.lime, COLORS.sky, COLORS.salmon, '#E1C2FF'];
+const BOW = 0.3; // how much a sheet bellies while it turns
+const TAB_DOTS = [COLORS.lime, COLORS.sky, COLORS.pink, '#ffffff'];
 
 const _plane = new THREE.Plane();
 const _n = new THREE.Vector3();
 const _p = new THREE.Vector3();
 const _v = new THREE.Vector3();
 
-function makeFaceTexture(kind, seed, side) {
+function makeFace(kind, seed, side) {
   const c = document.createElement('canvas');
   c.width = 512;
   c.height = 614;
@@ -44,7 +35,7 @@ function makeFaceTexture(kind, seed, side) {
   return { tex: makeCanvasTexture(c) };
 }
 
-// One page of a project (a canvas texture that redraws on hover / when its picture loads).
+// One page showing a project (redraws on hover and when its picture arrives).
 class ProjectPage {
   constructor(project, index, side) {
     this.project = project;
@@ -74,9 +65,9 @@ class ProjectPage {
     this.texture.needsUpdate = true;
   }
   loadImage() {
-    if (this.requested || !this.project.thumbnailUrl) return;
+    if (this.requested || !this.project.image) return;
     this.requested = true;
-    loadImage(this.project.thumbnailUrl)
+    loadImage(this.project.image)
       .then((img) => {
         this.img = img;
         this.draw();
@@ -85,7 +76,7 @@ class ProjectPage {
   }
 }
 
-// One sheet of paper. Front = right-hand page, back = left-hand page once flipped.
+// One sheet of paper. Front = right-hand page, back = left-hand page once turned.
 class Leaf {
   constructor(book, index, w, h, front, back) {
     this.book = book;
@@ -153,7 +144,7 @@ class Leaf {
     if (Math.abs(v) > 1e-5 || Math.abs(this.curl - oldCurl) > 1e-5 || Math.abs(this.curl) > 1e-4) this.bend();
   }
 
-  // Bends the sheet like paper: each slice is turned a little less than the one before it.
+  // Bends the sheet like paper: each slice turns a little less than the one before it.
   bend() {
     const n = SEG;
     const ds = this.w / n;
@@ -173,7 +164,7 @@ class Leaf {
       }
       this.xs[i] = x;
       this.zs[i] = z + zOff;
-      const dot = -Math.sin(aV) * -0.25 + Math.cos(aV) * 0.97;
+      const dot = Math.sin(aV) * 0.25 + Math.cos(aV) * 0.97;
       this.shF[i] = clamp(0.8 + 0.2 * dot, 0.55, 1);
       this.shB[i] = clamp(0.8 - 0.2 * dot, 0.55, 1);
     }
@@ -204,26 +195,29 @@ class Leaf {
 }
 
 export class Book {
-  constructor({ interaction, onSelectProject, onSpreadChange, getIsXR, coverUrl }) {
+  constructor({ interaction, onSelectProject, onToggleCase, onToggleVideo, getIsXR, coverUrl }) {
     this.interaction = interaction;
     this.onSelectProject = onSelectProject;
-    this.onSpreadChange = onSpreadChange;
+    this.onToggleCase = onToggleCase;
+    this.onToggleVideo = onToggleVideo;
     this.getIsXR = getIsXR || (() => false);
     this.leaves = [];
     this.pages = [];
     this.projects = [];
     this.tabs = [];
-    this.c = 0; // how many leaves are flipped to the left side
+    this.c = 0; // how many sheets are turned to the left
     this.leafTotal = D + 2;
     this.busy = false;
     this.press = null;
     this.selectedId = null;
+    this.caseOpen = false;
+    this.videoOpen = false;
     this._waiters = [];
     this.appearing = false;
     this.appearT = 0;
     this.appeared = false;
     this.controlsT = 0;
-    this.activeCat = 'all';
+    this.activeCat = 'All';
 
     this.object = new THREE.Group();
     this.object.position.set(...BOOK.POS);
@@ -235,28 +229,18 @@ export class Book {
     this.tilt.add(this.shift);
     this.object.add(this.tilt);
 
-    this._buildBase();
     this._buildBoards();
     this._buildControls();
 
-    // fixed leaves: cover + decorative sheets that flip past when the book opens
-    const cover = makeFaceTexture('blank', 1, 'front');
+    // cover (drawn in the site's style, or your own image if you pass coverUrl)
     const cc = document.createElement('canvas');
     cc.width = 820;
     cc.height = 1000;
-    drawCoverFallback(cc.getContext('2d'), cc.width, cc.height);
-    this.coverCanvas = cc;
-    cover.tex.dispose();
-    const coverFront = { tex: makeCanvasTexture(cc) };
-    this.coverTex = coverFront.tex;
-    this._addLeaf(new Leaf(this, 0, COVER_W, COVER_H, coverFront, makeFaceTexture('endpaper', 2, 'back')));
-    const kinds = [
-      ['grid', 'lines'],
-      ['doodle', 'grid'],
-    ];
-    for (let i = 1; i < D; i++) {
-      this._addLeaf(new Leaf(this, i, W, H, makeFaceTexture(kinds[i - 1][0], 10 + i, 'front'), makeFaceTexture(kinds[i - 1][1], 20 + i, 'back')));
-    }
+    drawCover(cc.getContext('2d'), cc.width, cc.height);
+    this.coverTex = makeCanvasTexture(cc);
+    this._addLeaf(new Leaf(this, 0, COVER_W, COVER_H, { tex: this.coverTex }, makeFace('endpaper', 2, 'back')));
+    this._addLeaf(new Leaf(this, 1, W, H, makeFace('title', 3, 'front'), makeFace('plain', 4, 'back')));
+    this._addLeaf(new Leaf(this, 2, W, H, makeFace('plain', 5, 'front'), makeFace('plain', 6, 'back')));
     this._buildDynamic([]);
     if (coverUrl) {
       loadImage(coverUrl)
@@ -268,111 +252,122 @@ export class Book {
     }
   }
 
-  // ---------- static parts ----------
-  _buildBase() {
-    const base = new THREE.Group();
-    base.rotation.x = -PI / 2;
-    base.position.set(0, -0.14, 0.08);
-    const m1 = new THREE.Mesh(new THREE.CircleGeometry(1, 64), new THREE.MeshBasicMaterial({ color: COLORS.navy2, transparent: true, opacity: 0.88 }));
-    m1.scale.set(0.66, 0.5, 1);
-    const m2 = new THREE.Mesh(new THREE.CircleGeometry(1, 64), new THREE.MeshBasicMaterial({ color: '#1A2660', transparent: true, opacity: 0.9 }));
-    m2.scale.set(0.5, 0.36, 1);
-    m2.position.z = 0.002;
-    const ring = new THREE.Mesh(new THREE.RingGeometry(0.97, 1, 64), new THREE.MeshBasicMaterial({ color: COLORS.blue, transparent: true, opacity: 0.7 }));
-    ring.scale.set(0.66, 0.5, 1);
-    ring.position.z = 0.003;
-    base.add(m1, m2, ring);
-    this.object.add(base);
-  }
-
+  // ---------- hard cover, spine, page block ----------
   _buildBoards() {
-    const mat = new THREE.MeshBasicMaterial({ color: '#1F3FAE' });
-    const geo = new THREE.BoxGeometry(COVER_W, COVER_H, 0.012);
-    this.rightBoard = new THREE.Mesh(geo, mat);
-    this.rightBoard.position.set(COVER_W / 2, 0, -0.006);
+    const boardMat = new THREE.MeshStandardMaterial({ color: COLORS.blue, roughness: 0.55, metalness: 0.05 });
+    const spineMat = new THREE.MeshStandardMaterial({ color: COLORS.deepBlue, roughness: 0.5 });
+    const geo = new RoundedBoxGeometry(COVER_W, COVER_H, 0.016, 5, 0.006);
+    this.rightBoard = new THREE.Mesh(geo, boardMat);
+    this.rightBoard.position.set(COVER_W / 2, 0, -0.008);
     this.leftBoardPivot = new THREE.Group();
-    this.leftBoard = new THREE.Mesh(geo, mat);
-    this.leftBoard.position.set(-COVER_W / 2, 0, -0.006);
+    this.leftBoard = new THREE.Mesh(geo, boardMat);
+    this.leftBoard.position.set(-COVER_W / 2, 0, -0.008);
     this.leftBoardPivot.add(this.leftBoard);
     this.leftBoardPivot.scale.x = 0.001;
+    this.spine = new THREE.Mesh(new RoundedBoxGeometry(0.03, COVER_H, 0.022, 5, 0.01), spineMat);
+    this.spine.position.set(0, 0, -0.008);
     const blockGeo = new THREE.BoxGeometry(W - 0.008, H - 0.01, 1).translate(0, 0, 0.5);
-    const blockMat = new THREE.MeshBasicMaterial({ color: '#EDE5CE' });
+    const blockMat = new THREE.MeshBasicMaterial({ color: '#d4d4d4' });
     this.blockR = new THREE.Mesh(blockGeo, blockMat);
     this.blockR.position.x = W / 2;
     this.blockL = new THREE.Mesh(blockGeo, blockMat);
     this.blockL.position.x = -W / 2;
-    this.shift.add(this.rightBoard, this.leftBoardPivot, this.blockR, this.blockL);
+    this.shift.add(this.rightBoard, this.leftBoardPivot, this.spine, this.blockR, this.blockL);
+  }
+
+  // ---------- control bar under the book ----------
+  _pill(label, w, h, px, onClick, activeFn) {
+    const ph = Math.round((px * h) / w);
+    return new CanvasPanel({
+      width: w,
+      height: h,
+      px,
+      draw: (ctx, cw, ch, pn) => {
+        const act = activeFn ? activeFn() : false;
+        const hov = pn.isHover('b');
+        fillRR(ctx, 3, 3, cw - 6, ch - 6, (ch - 6) / 2, act ? COLORS.lime : hov ? '#4a68ff' : COLORS.blue);
+        ctx.fillStyle = act ? COLORS.ink : '#ffffff';
+        ctx.font = `700 ${Math.round(ch * 0.42)}px ${FONTS.body}`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(label, cw / 2, ch / 2 + 2);
+      },
+      regions: [{ id: 'b', x: 0, y: 0, w: px, h: ph }],
+      onRegion: onClick,
+    });
   }
 
   _buildControls() {
     this.controls = new THREE.Group();
     this.controls.visible = false;
-    this.tilt.add(this.controls);
+    this.controls.position.set(0, -0.31, 0.3);
+    this.controls.rotation.x = -0.5;
+    this.object.add(this.controls);
 
-    const arrowDraw = (dir) => (ctx, w, h, pn) => {
-      const on = pn.isHover('b');
-      const off = pn.disabled;
-      ctx.globalAlpha = off ? 0.35 : 1;
+    const arrow = (dir) => (ctx, w, h, pn) => {
+      ctx.globalAlpha = pn.disabled ? 0.35 : 1;
       ctx.beginPath();
       ctx.arc(w / 2, h / 2, w * 0.46, 0, PI * 2);
-      ctx.fillStyle = on ? COLORS.white : COLORS.lime;
+      ctx.fillStyle = pn.isHover('b') ? COLORS.lime : COLORS.blue;
       ctx.fill();
-      ctx.lineWidth = 8;
-      ctx.strokeStyle = COLORS.ink;
-      ctx.stroke();
       ctx.beginPath();
-      ctx.moveTo(w / 2 - dir * 14, h / 2 - 28);
-      ctx.lineTo(w / 2 + dir * 16, h / 2);
-      ctx.lineTo(w / 2 - dir * 14, h / 2 + 28);
-      ctx.lineWidth = 14;
+      ctx.moveTo(w / 2 - dir * 13, h / 2 - 28);
+      ctx.lineTo(w / 2 + dir * 15, h / 2);
+      ctx.lineTo(w / 2 - dir * 13, h / 2 + 28);
+      ctx.lineWidth = 13;
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
-      ctx.strokeStyle = COLORS.ink;
+      ctx.strokeStyle = pn.isHover('b') ? COLORS.ink : '#ffffff';
       ctx.stroke();
     };
-    this.prevBtn = new CanvasPanel({ width: 0.075, height: 0.075, px: 192, draw: arrowDraw(-1), regions: [{ id: 'b', x: 0, y: 0, w: 192, h: 192 }], onRegion: () => this.prev() });
-    this.nextBtn = new CanvasPanel({ width: 0.075, height: 0.075, px: 192, draw: arrowDraw(1), regions: [{ id: 'b', x: 0, y: 0, w: 192, h: 192 }], onRegion: () => this.next() });
-    this.prevBtn.mesh.position.set(-0.17, -0.31, 0.012);
-    this.nextBtn.mesh.position.set(0.17, -0.31, 0.012);
+    const mk = (dir, fn) =>
+      new CanvasPanel({ width: 0.075, height: 0.075, px: 192, draw: arrow(dir), regions: [{ id: 'b', x: 0, y: 0, w: 192, h: 192 }], onRegion: fn });
+    this.prevBtn = mk(-1, () => this.prev());
+    this.nextBtn = mk(1, () => this.next());
+    this.prevBtn.mesh.position.set(-0.17, 0, 0);
+    this.nextBtn.mesh.position.set(0.17, 0, 0);
 
     this.counter = new CanvasPanel({
-      width: 0.26,
+      width: 0.24,
       height: 0.06,
-      px: 520,
+      px: 480,
       draw: (ctx, w, h) => {
-        fillRR(ctx, 4, 4, w - 8, h - 8, h / 2, COLORS.navy2, COLORS.blue, 5);
-        ctx.fillStyle = COLORS.cream;
-        ctx.font = '600 44px "Poppins", "Segoe UI", Arial, sans-serif';
+        fillRR(ctx, 3, 3, w - 6, h - 6, (h - 6) / 2, COLORS.navy2, 'rgba(255,255,255,0.25)', 3);
+        ctx.fillStyle = '#ffffff';
+        ctx.font = `700 40px ${FONTS.body}`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillText(this._spreadLabel(), w / 2, h / 2 + 2);
       },
     });
-    this.counter.mesh.position.set(0, -0.31, 0.012);
+
+    this.videoBtn = this._pill('Video', 0.2, 0.06, 400, () => this.onToggleVideo && this.onToggleVideo(), () => this.videoOpen);
+    this.caseBtn = this._pill('Case study', 0.26, 0.06, 520, () => this.onToggleCase && this.onToggleCase(), () => this.caseOpen);
+    this.videoBtn.mesh.position.set(-0.4, 0, 0);
+    this.caseBtn.mesh.position.set(0.43, 0, 0);
 
     this.hint = new CanvasPanel({
-      width: 0.8,
-      height: 0.055,
-      px: 1280,
+      width: 0.9,
+      height: 0.05,
+      px: 1440,
       draw: (ctx, w, h) => {
-        ctx.fillStyle = '#A9B8FF';
-        ctx.font = '500 42px "Poppins", "Segoe UI", Arial, sans-serif';
+        ctx.fillStyle = 'rgba(255,255,255,0.78)';
+        ctx.font = `500 40px ${FONTS.body}`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillText(this._hintText(), w / 2, h / 2);
       },
     });
-    this.hint.mesh.position.set(0, -0.385, 0.012);
-    this.hint.mesh.visible = false;
+    this.hint.mesh.position.set(0, -0.085, 0);
 
     this.coverLabel = new CanvasPanel({
       width: 0.34,
-      height: 0.09,
+      height: 0.085,
       px: 680,
       draw: (ctx, w, h) => {
-        fillRR(ctx, 8, 8, w - 16, h - 16, (h - 16) / 2, COLORS.lime, COLORS.ink, 6);
+        fillRR(ctx, 4, 4, w - 8, h - 8, (h - 8) / 2, COLORS.lime);
         ctx.fillStyle = COLORS.ink;
-        ctx.font = '800 54px "Bricolage Grotesque", "Poppins", Arial, sans-serif';
+        ctx.font = `800 52px ${FONTS.display}`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillText('Flip the cover', w / 2, h / 2 + 3);
@@ -381,23 +376,29 @@ export class Book {
     this.coverLabel.mesh.position.set(0, COVER_H / 2 + 0.08, 0.03);
     this.coverLabel.mesh.visible = false;
 
-    this.controls.add(this.prevBtn.mesh, this.nextBtn.mesh, this.counter.mesh);
-    this.tilt.add(this.hint.mesh, this.coverLabel.mesh);
-    this.interaction.register(this.prevBtn.mesh);
-    this.interaction.register(this.nextBtn.mesh);
+    this.controls.add(this.prevBtn.mesh, this.nextBtn.mesh, this.counter.mesh, this.videoBtn.mesh, this.caseBtn.mesh, this.hint.mesh);
+    this.tilt.add(this.coverLabel.mesh);
+    [this.prevBtn, this.nextBtn, this.videoBtn, this.caseBtn].forEach((b) => this.interaction.register(b.mesh));
+  }
+
+  setPanelState(caseOpen, videoOpen) {
+    this.caseOpen = caseOpen;
+    this.videoOpen = videoOpen;
+    this.caseBtn.redraw();
+    this.videoBtn.redraw();
   }
 
   _hintText() {
     const xr = this.getIsXR();
-    if (this.c === 0) return xr ? 'Point at the cover and press the trigger, or grab it and swipe' : 'Click the cover, or drag it to open the journal';
-    return xr ? 'Point and press the trigger to flip pages. Tap a project to open it' : 'Click or drag a page to flip it. Click a project to open it';
+    if (this.c === 0) return xr ? 'Point at the cover and press the trigger, or grab it and swipe' : 'Click the cover, or drag it, to open the journal';
+    return xr ? 'Press the trigger to flip pages. Tap a project to open it' : 'Click or drag a page to flip it. Click a project to open it';
   }
 
   refreshHint() {
     this.hint.redraw();
   }
 
-  // ---------- leaves ----------
+  // ---------- sheets ----------
   _addLeaf(leaf) {
     this.leaves.push(leaf);
     this.shift.add(leaf.group);
@@ -427,15 +428,15 @@ export class Book {
     const lastLeaf = P <= 1 ? D : D + 1 + Math.floor((P - 2) / 2);
     const total = lastLeaf + 2;
     this.leafTotal = total;
-    const blank = (side, seed) => makeFaceTexture('blank', seed, side);
+    const blank = (side, seed) => makeFace('plain', seed, side);
     for (let i = D; i < total; i++) {
       let front;
       let back;
       if (i === D) {
-        front = makeFaceTexture('stickers', 11, 'front');
-        back = P ? this._projectFace(list, 0) : makeFaceTexture('empty', 3, 'back');
+        front = makeFace('plain', 11, 'front');
+        back = P ? this._projectFace(list, 0) : makeFace('empty', 3, 'back');
       } else if (i === total - 1) {
-        front = makeFaceTexture('end', 5, 'front');
+        front = makeFace('end', 5, 'front');
         back = blank('back', 6);
       } else {
         const m = i - D - 1;
@@ -461,7 +462,7 @@ export class Book {
     });
   }
 
-  // Swap the project list (used by the category tabs). Pages flip back, swap, then flip forward again.
+  // Swap the list (category tabs): pages turn back, swap, then turn forward again.
   async setProjects(list) {
     this._pending = list;
     if (this._rebuilding) return;
@@ -488,7 +489,7 @@ export class Book {
     }
   }
 
-  // ---------- flipping ----------
+  // ---------- turning ----------
   get maxC() {
     return this.leaves.length - 1;
   }
@@ -555,7 +556,7 @@ export class Book {
     return null;
   }
 
-  // ---------- hand dragging ----------
+  // ---------- turning by hand ----------
   _faceUI(leaf, side) {
     return {
       drag: true,
@@ -601,8 +602,7 @@ export class Book {
       pr.dragging = true;
       pr.leaf.anim = null;
       pr.leaf.dragging = true;
-      sfx.grab();
-      haptic(pr.pointer, 0.4, 25);
+      haptic(pr.pointer, 0.3, 20);
     }
     pr.leaf.theta = Math.acos(clamp(x / pr.radius, -1, 1));
   }
@@ -638,7 +638,7 @@ export class Book {
     const page = leaf.facePages[side];
     if (page && page.project) {
       sfx.click();
-      haptic(p, 0.5, 40);
+      haptic(p, 0.4, 35);
       if (this.onSelectProject) this.onSelectProject(page.project);
     }
   }
@@ -648,7 +648,6 @@ export class Book {
     if (!page || page.hover === on) return;
     page.hover = on;
     page.draw();
-    if (on) sfx.hover();
   }
 
   setSelected(id) {
@@ -662,7 +661,7 @@ export class Book {
     });
   }
 
-  // ---------- category tabs ----------
+  // ---------- category tabs on the right edge ----------
   setCategories(cats, activeId, onPick) {
     this.tabs.forEach((t) => {
       this.shift.remove(t.panel.mesh);
@@ -673,17 +672,16 @@ export class Book {
     this.activeCat = activeId;
     this.onPickCategory = onPick;
     cats.slice(0, 8).forEach((c, i) => {
-      const tab = { id: c.id, name: c.name, idx: i, curX: 0, scale: 0 };
+      const tab = { id: c.id, name: c.name, idx: i, curX: 0 };
       tab.panel = new CanvasPanel({
-        width: 0.14,
+        width: 0.15,
         height: 0.046,
-        px: 448,
+        px: 480,
         draw: (ctx, w, h, pn) => this._drawTab(ctx, w, h, tab, pn),
-        regions: [{ id: 'tab', x: 0, y: 0, w: 448, h: 147 }],
+        regions: [{ id: 'tab', x: 0, y: 0, w: 480, h: 147 }],
         onRegion: () => this.onPickCategory && this.onPickCategory(c.id),
       });
-      tab.panel.mesh.position.set(W + 0.045, H / 2 - 0.05 - i * 0.058, 0.008);
-      tab.panel.mesh.rotation.z = (i % 2 ? 1 : -1) * 0.025;
+      tab.panel.mesh.position.set(W + 0.05, H / 2 - 0.05 - i * 0.058, 0.008);
       tab.panel.mesh.scale.setScalar(0.001);
       this.shift.add(tab.panel.mesh);
       this.interaction.register(tab.panel.mesh);
@@ -699,27 +697,26 @@ export class Book {
   _drawTab(ctx, w, h, tab, pn) {
     const active = tab.id === this.activeCat;
     const hov = pn.isHover('tab');
-    const col = TAB_COLORS[tab.idx % TAB_COLORS.length];
-    fillRR(ctx, 6, 6, w - 12, h - 12, 22, col, active ? COLORS.white : COLORS.ink, active ? 9 : 4);
-    if (hov) {
-      fillRR(ctx, 6, 6, w - 12, h - 12, 22, 'rgba(255,255,255,0.35)');
-    }
-    ctx.fillStyle = COLORS.ink;
+    fillRR(ctx, 6, 6, w - 12, h - 12, (h - 12) / 2, active ? COLORS.lime : hov ? '#1a2599' : COLORS.navy2, active ? null : 'rgba(255,255,255,0.3)', 3);
+    ctx.beginPath();
+    ctx.arc(42, h / 2, 12, 0, PI * 2);
+    ctx.fillStyle = active ? COLORS.ink : TAB_DOTS[tab.idx % TAB_DOTS.length];
+    ctx.fill();
+    ctx.fillStyle = active ? COLORS.ink : '#ffffff';
     ctx.textBaseline = 'middle';
     ctx.textAlign = 'left';
-    ctx.font = `${active ? 800 : 600} 46px "Poppins", "Segoe UI", Arial, sans-serif`;
+    ctx.font = `700 44px ${FONTS.body}`;
     let label = tab.name;
-    while (label.length > 3 && ctx.measureText(label).width > w - 120) label = label.slice(0, -2);
-    if (label !== tab.name) label += '…';
-    if (active) star(ctx, 56, h / 2, 18, 0.2, COLORS.ink);
-    ctx.fillText(label, active ? 86 : 50, h / 2 + 3);
+    while (label.length > 3 && ctx.measureText(label).width > w - 110) label = label.slice(0, -2);
+    if (label !== tab.name) label = `${label.trim()}…`;
+    ctx.fillText(label, 70, h / 2 + 3);
   }
 
-  // ---------- state + labels ----------
+  // ---------- labels + state ----------
   _spreadLabel() {
     const P = this.projects.length;
     if (this.c === 0) return 'Closed';
-    if (!P) return 'No projects yet';
+    if (!P) return 'No projects';
     const kl = 2 * (this.c - 1 - D);
     const kr = 2 * (this.c - D) - 1;
     const nums = [kl < P ? kl + 1 : null, kr < P ? kr + 1 : null].filter((n) => n !== null);
@@ -737,7 +734,6 @@ export class Book {
     this.prevBtn.redraw();
     this.nextBtn.redraw();
     this._loadNear();
-    if (this.onSpreadChange) this.onSpreadChange({ c: this.c, open: this.c > 0 });
   }
 
   // ---------- appear + loop ----------
@@ -746,7 +742,6 @@ export class Book {
     this.appearing = true;
     this.appearT = 0;
     sfx.pop();
-    this.hint.mesh.visible = true;
     return new Promise((res) => {
       this._appearDone = res;
     });
@@ -765,7 +760,7 @@ export class Book {
       }
     }
     if (!this.object.visible) return;
-    this.tilt.position.y = Math.sin(t * 1.3) * 0.005;
+    this.tilt.position.y = Math.sin(t * 1.3) * 0.004;
 
     this.leaves.forEach((l) => l.update(dt));
     if (this._waiters.length && !this.leaves.some((l) => l.anim || l.dragging)) {
@@ -785,7 +780,6 @@ export class Book {
     this.blockR.scale.z = Math.max(0.0005, (total - flipped) * GAP - 0.0004);
     this.blockL.scale.z = Math.max(0.0005, flipped * GAP - 0.0004);
 
-    // controls + tabs fade in once the book is open
     const wantControls = this.appeared && this.c >= D + 1 && this.leaves[0].theta > PI * 0.95 ? 1 : 0;
     this.controlsT += (wantControls - this.controlsT) * Math.min(1, dt * 8);
     this.controls.visible = this.controlsT > 0.02;
@@ -794,7 +788,7 @@ export class Book {
     this.tabs.forEach((tab, i) => {
       const target = tab.id === this.activeCat ? 0.024 : tab.panel.hoverId ? 0.012 : 0;
       tab.curX += (target - tab.curX) * Math.min(1, dt * 12);
-      tab.panel.mesh.position.x = W + 0.045 + tab.curX;
+      tab.panel.mesh.position.x = W + 0.05 + tab.curX;
       const s = smooth(0.82 + i * 0.012, 1, open);
       tab.panel.mesh.scale.setScalar(Math.max(0.001, s));
       tab.panel.mesh.visible = s > 0.02;
@@ -802,9 +796,6 @@ export class Book {
 
     const showLabel = this.appeared && this.c === 0 && !this.busy;
     this.coverLabel.mesh.visible = showLabel;
-    if (showLabel) {
-      this.coverLabel.mesh.position.y = COVER_H / 2 + 0.08 + Math.sin(t * 2.4) * 0.012;
-    }
-    this._lastC = this.c;
+    if (showLabel) this.coverLabel.mesh.position.y = COVER_H / 2 + 0.08 + Math.sin(t * 2.4) * 0.01;
   }
 }

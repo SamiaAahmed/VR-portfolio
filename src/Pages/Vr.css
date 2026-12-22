@@ -87,3 +87,17 @@
   color: rgba(255, 255, 255, 0.8);
   font: 500 1rem var(--font-body);
 }
+
+:root {
+  --color-navy: #0a0f55;
+  --color-ink: #0d0d12;
+  --color-white: #ffffff;
+  --color-lime: #b2ff00;
+  --color-lime-hover: #c8ff4d;
+  --font-display: 'Syne', 'Arial Black', sans-serif;
+  --font-body: 'DM Sans', 'Segoe UI', sans-serif;
+}
+
+body {
+  margin: 0;
+}
