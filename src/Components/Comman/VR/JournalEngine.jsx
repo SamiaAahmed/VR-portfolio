@@ -1,103 +1,112 @@
 import * as THREE from 'three';
-import { COLORS, DIM, HUD } from './constants';
+import { BOOK } from './constants';
 import { Interaction } from './Interaction';
 import { Book } from './Book';
-import { InfoWindow } from './InfoWindow';
+import { CasePanel, VideoPanel } from './SidePanels';
+import { Environment } from './Environment';
+import { drawJournalCover, drawJournalPage } from './journalArt';
 import { IntroPanel } from './IntroPanel';
 import { MenuHud } from './MenuHud';
 import { Boundary } from './Boundary';
-import { FloatingDecor } from './FloatingDecor';
+import { loadFonts } from './fonts';
 import { sfx } from './sound';
 
-// Owns the renderer, the scene and the main loop. React only creates it, feeds it data and disposes it.
+const FIRST = BOOK.FIXED_LEAVES + 1;
+
 export class JournalEngine {
   constructor(container, { coverUrl, onStarted, onSessionEnd, onXRError } = {}) {
-    this.container = container;
-    this.onStarted = onStarted;
-    this.onSessionEnd = onSessionEnd;
-    this.onXRError = onXRError;
+    Object.assign(this, { container, onStarted, onSessionEnd, onXRError });
     this.started = false;
-    this.xrActive = false;
     this.presence = 1;
     this.allProjects = [];
-    this.categories = [];
     this.activeCat = 'all';
+    this.lastC = 0;
+    this.want = { case: true, video: true };
     this.clock = new THREE.Clock();
     this.head = new THREE.Vector3();
-    this.camBase = new THREE.Vector3(0, 1.5, 1.2);
-    this.camPos = new THREE.Vector3();
+    this.camZ = 1.2;
 
-    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
-    renderer.setClearColor(0x000000, 0); // transparent: the CSS background (desktop) or the room (passthrough) shows through
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.xr.enabled = true;
     renderer.xr.setReferenceSpaceType('local-floor');
     this.renderer = renderer;
     container.appendChild(renderer.domElement);
 
     this.scene = new THREE.Scene();
+    this.scene.background = new THREE.Color('#0b0c3a');
     this.camera = new THREE.PerspectiveCamera(55, 1, 0.05, 80);
     this.scene.add(this.camera);
-
     this.interaction = new Interaction({ renderer, camera: this.camera, scene: this.scene, dom: renderer.domElement });
-
-    // dims the real room in passthrough
-    this.dim = new THREE.Mesh(
-      new THREE.SphereGeometry(30, 24, 16),
-      new THREE.MeshBasicMaterial({ color: 0x050814, side: THREE.BackSide, transparent: true, opacity: DIM, depthWrite: false })
-    );
-    this.dim.renderOrder = -100;
-    this.dim.visible = false;
-    this.scene.add(this.dim);
-
     this.boundary = new Boundary(this.camera);
-    this.scene.add(this.boundary.group);
-
-    // everything that disappears when the visitor leaves the circle
     this.content = new THREE.Group();
-    this.scene.add(this.content);
-
-    this.decor = new FloatingDecor();
-    this.content.add(this.decor.group);
+    this.scene.add(this.boundary.group, this.content);
 
     this.book = new Book({
       interaction: this.interaction,
       coverUrl,
-      getIsXR: () => this.xrActive,
-      onSelectProject: (p) => this._openProject(p),
+      getIsXR: () => renderer.xr.isPresenting,
+      onSelectProject: (p) => {
+        this.want = { case: true, video: true };
+        this._showProject(p);
+      },
+      onToggleCase: () => this._toggle('case'),
+      onToggleVideo: () => this._toggle('video'),
     });
-    this.content.add(this.book.object);
+    const build = this.book._buildDynamic.bind(this.book);
+    this.book._buildDynamic = (list) => {
+      build(list);
+      this.book.pages.forEach((page) => {
+        page.draw = () => drawJournalPage(page);
+        page.draw();
+      });
+    };
 
-    this.window = new InfoWindow({ interaction: this.interaction, getIsXR: () => this.xrActive });
-    this.window.setAnchor(this.book.tilt, 0.4, 0.48);
-    this.content.add(this.window.group, this.window.lines);
+    const panel = (Type, key) => new Type({ interaction: this.interaction, onClose: () => this._toggle(key) });
+    this.casePanel = panel(CasePanel, 'case');
+    this.videoPanel = panel(VideoPanel, 'video');
+    this.content.add(this.book.object, this.casePanel.mesh, this.videoPanel.mesh);
 
     this.menu = new MenuHud({
       interaction: this.interaction,
-      onHome: () => {
-        this.window.close();
-        this.book.home();
-      },
+      onHome: () => this.book.home(),
       onHelp: () => this.intro.show({ replay: true }),
       onExit: () => this.endXR(),
     });
-    this.content.add(this.menu.group);
+    this.intro = new IntroPanel({ interaction: this.interaction, onStart: (replay) => this._afterIntro(replay) });
+    this.content.add(this.menu.group, this.intro.mesh);
     this.scene.add(this.menu.exitGroup);
 
-    this.intro = new IntroPanel({ interaction: this.interaction, onStart: (replay) => this._afterIntro(replay) });
-    this.content.add(this.intro.mesh);
+    loadFonts().then(() => {
+      if (this.disposed) return;
+      this.env = new Environment({
+        interaction: this.interaction,
+        onPedestal: () => (this.book.isOpen ? this.book._go(0) : this.book.appeared && this.book.open()),
+        onFolder: () => this.book.appeared && this.book.next(),
+        onTerminal: () => {
+          this.menu.soundOn = !this.menu.soundOn;
+          sfx.setEnabled(this.menu.soundOn);
+          this.menu.menu.redraw();
+        },
+      });
+      this.scene.add(this.env.group);
+      if (!coverUrl) {
+        const cover = this.book.coverTex.image;
+        drawJournalCover(cover.getContext('2d'), cover.width, cover.height);
+        this.book.coverTex.needsUpdate = true;
+      }
+    });
 
     this._onResize = () => this.resize();
     window.addEventListener('resize', this._onResize);
     this.resize();
-    renderer.setAnimationLoop((t, frame) => this._loop(t, frame));
+    renderer.setAnimationLoop(() => this._loop());
   }
 
-  // ---------- data ----------
   setData({ projects, categories }) {
     this.allProjects = projects || [];
-    this.categories = [{ id: 'all', name: 'All' }, ...(categories || []).map((c) => ({ id: c.id, name: c.name }))];
+    const cats = (categories || []).map((c) => (typeof c === 'string' ? { id: c, name: c } : { id: c.id, name: c.name }));
+    this.categories = [{ id: 'all', name: 'All' }, ...cats];
     this.activeCat = 'all';
     this.book.setCategories(this.categories, 'all', (id) => this._pickCategory(id));
     this.book.setProjects(this.allProjects);
@@ -107,16 +116,40 @@ export class JournalEngine {
     if (id === this.activeCat || this.book.busy) return;
     this.activeCat = id;
     this.book.setActiveCategory(id);
-    const list = id === 'all' ? this.allProjects : this.allProjects.filter((p) => p.category_id === id);
-    this.book.setProjects(list);
+    const name = this.categories.find((c) => c.id === id)?.name;
+    this.book.setProjects(id === 'all' ? this.allProjects : this.allProjects.filter((p) => p.category_id === id || p.category === name));
   }
 
-  _openProject(project) {
-    this.book.setSelected(project.id);
-    this.window.open(project);
+  _showProject(p) {
+    this.book.setSelected(p.id);
+    this.casePanel.setProject(p);
+    this.videoPanel.setProject(p);
+    this._applyPanels();
   }
 
-  // ---------- flow ----------
+  _toggle(key) {
+    this.want[key] = !this.want[key];
+    this._applyPanels();
+  }
+
+  _applyPanels(open = this.book.c > 0) {
+    this.casePanel.show(open && this.want.case);
+    this.videoPanel.show(open && this.want.video);
+    this.book.setPanelState(this.casePanel.open, this.videoPanel.open);
+  }
+
+  _syncPanels() {
+    const { c, projects } = this.book;
+    if (c === this.lastC) return;
+    this.lastC = c;
+    if (c === 0) {
+      this.want = { case: true, video: true };
+      this._applyPanels(false);
+    } else if (c >= FIRST && projects.length) {
+      this._showProject(projects[Math.min(projects.length - 1, 2 * (c - FIRST))]);
+    } else if (c >= FIRST) this._applyPanels(false);
+  }
+
   startExperience() {
     if (this.started) return;
     this.started = true;
@@ -138,110 +171,81 @@ export class JournalEngine {
   async enterXR() {
     try {
       sfx.init();
-      const xr = navigator.xr;
-      let mode = 'immersive-ar';
-      if (!(await xr.isSessionSupported('immersive-ar'))) mode = 'immersive-vr';
-      const session = await xr.requestSession(mode, { optionalFeatures: ['local-floor', 'bounded-floor', 'hand-tracking'] });
+      const mode = (await navigator.xr.isSessionSupported('immersive-vr')) ? 'immersive-vr' : 'immersive-ar';
+      const session = await navigator.xr.requestSession(mode, { optionalFeatures: ['local-floor', 'bounded-floor', 'hand-tracking'] });
       await this.renderer.xr.setSession(session);
-      session.addEventListener('end', () => this._onSessionEnd());
-      this._onSessionStart(session);
+      session.addEventListener('end', () => {
+        this.menu.setXR(false);
+        this.presence = 1;
+        this.book.refreshHint();
+        if (this.onSessionEnd) this.onSessionEnd();
+      });
+      this.menu.setXR(true);
+      this.book.refreshHint();
+      this.startExperience();
     } catch (err) {
       if (this.onXRError) this.onXRError(err);
     }
   }
 
-  _onSessionStart(session) {
-    this.xrActive = true;
-    const passthrough = session.environmentBlendMode && session.environmentBlendMode !== 'opaque';
-    this.dim.visible = passthrough;
-    if (!passthrough) this.scene.background = new THREE.Color(COLORS.navy);
-    this.menu.setXR(true);
-    this.book.refreshHint();
-    this.startExperience();
-  }
-
-  _onSessionEnd() {
-    this.xrActive = false;
-    this.dim.visible = false;
-    this.scene.background = null;
-    this.menu.setXR(false);
-    this.presence = 1;
-    this.book.refreshHint();
-    if (this.onSessionEnd) this.onSessionEnd();
-  }
-
   endXR() {
-    const s = this.renderer.xr.getSession();
-    if (s) s.end();
+    this.renderer.xr.getSession()?.end();
   }
 
-  // ---------- loop ----------
   resize() {
     const w = this.container.clientWidth || window.innerWidth;
     const h = this.container.clientHeight || window.innerHeight;
     this.renderer.setSize(w, h);
     this.camera.aspect = w / h;
-    // make sure the whole scene (about 2.3 m wide) fits on narrow screens
-    const halfW = 1.15;
-    const tanV = Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2));
-    const dist = Math.max(1.8, halfW / (tanV * this.camera.aspect));
-    this.camBase.z = -1.0 + dist;
+    const tan = Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2));
+    this.camZ = -1 + Math.max(2.2, 1.5 / (tan * this.camera.aspect));
     this.camera.updateProjectionMatrix();
-  }
-
-  _desktopCamera(dt) {
-    const n = this.interaction.mouse.ndc;
-    const tx = this.camBase.x + n.x * 0.14;
-    const ty = this.camBase.y + n.y * 0.06;
-    this.camPos.x += (tx - this.camPos.x) * Math.min(1, dt * 3);
-    this.camPos.y += (ty - this.camPos.y) * Math.min(1, dt * 3);
-    this.camPos.z = this.camBase.z;
-    this.camera.position.copy(this.camPos);
-    this.camera.lookAt(0, 1.22, -1.0);
   }
 
   _loop() {
     const dt = Math.min(this.clock.getDelta(), 0.05);
     const t = this.clock.elapsedTime;
-    if (!this.renderer.xr.isPresenting) this._desktopCamera(dt);
-
-    const cam = this.renderer.xr.isPresenting ? this.renderer.xr.getCamera() : this.camera;
+    const xr = this.renderer.xr.isPresenting;
+    if (!xr) {
+      const n = this.interaction.mouse.ndc;
+      this.camera.position.set(n.x * 0.14, 1.5 + n.y * 0.06, this.camZ);
+      this.camera.lookAt(0, 1.4, -1);
+    }
+    const cam = xr ? this.renderer.xr.getCamera() : this.camera;
     cam.updateMatrixWorld();
     cam.getWorldPosition(this.head);
-    this.dim.position.copy(this.head);
-
-    const outside = this.boundary.update(dt, t, this.head, this.renderer.xr.isPresenting);
+    const outside = this.boundary.update(dt, t, this.head, xr);
     this.presence += ((outside ? 0 : 1) - this.presence) * Math.min(1, dt * 5);
     this.content.visible = this.presence > 0.02;
-    this.content.scale.setScalar(Math.max(0.0001, this.presence));
-    if (outside) this.window.pauseForAbsence();
+    if (outside) this.videoPanel.video?.pause();
 
     this.interaction.update(dt);
-    this.decor.update(dt, t);
+    this.env?.update(dt, t);
     this.book.update(dt, t);
-    this.window.update(dt);
+    this._syncPanels();
+    this.casePanel.update(dt);
+    this.videoPanel.update(dt);
     this.intro.update(dt);
     this.menu.update(dt);
     this.renderer.render(this.scene, this.camera);
   }
 
   dispose() {
+    this.disposed = true;
     this.renderer.setAnimationLoop(null);
     window.removeEventListener('resize', this._onResize);
     this.interaction.dispose();
-    const s = this.renderer.xr.getSession();
-    if (s) s.end().catch(() => {});
+    this.videoPanel.stop();
+    sfx.stopAmbient();
+    this.renderer.xr.getSession()?.end().catch(() => {});
     this.scene.traverse((o) => {
-      if (o.geometry) o.geometry.dispose();
-      if (o.material) {
-        const mats = Array.isArray(o.material) ? o.material : [o.material];
-        mats.forEach((m) => {
-          if (m.map) m.map.dispose();
-          m.dispose();
-        });
-      }
+      o.geometry?.dispose();
+      [].concat(o.material || []).forEach((m) => {
+        m.map?.dispose();
+        m.dispose();
+      });
     });
     this.renderer.dispose();
-    if (this.renderer.domElement.parentNode) this.renderer.domElement.parentNode.removeChild(this.renderer.domElement);
+    this.renderer.domElement.remove();
   }
 }
