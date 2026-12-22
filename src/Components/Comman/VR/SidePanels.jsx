@@ -1,25 +1,46 @@
 import * as THREE from 'three';
 import { COLORS, FONTS, HUD } from './constants';
 import { CanvasPanel } from './CanvasPanel';
-import { drawWindow, drawWrapped, drawImageCover, loadImage, fillRR } from './draw';
+import { drawWrapped, drawImageCover, loadImage, fillRR } from './draw';
 import { sfx } from './sound';
 
+const W = 760;
+const H = 700;
+
+function frame(ctx, title, icon, hoverClose) {
+  fillRR(ctx, 8, 40, W - 50, H - 48, 34, 'rgba(14,16,52,0.93)', 'rgba(190,195,255,0.6)', 5);
+  ctx.fillStyle = '#ffffff';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.font = `700 64px ${FONTS.body}`;
+  ctx.fillText(title, 48, 110);
+  const x = 48 + ctx.measureText(title).width + 50;
+  fillRR(ctx, x - 28, 84, 56, 56, 28, '#ffffff');
+  fillRR(ctx, W - 92, 40, 80, 80, 40, hoverClose ? '#ffffff' : COLORS.lime);
+  ctx.fillStyle = COLORS.ink;
+  ctx.textAlign = 'center';
+  ctx.font = `800 44px ${FONTS.body}`;
+  ctx.fillText(icon, x + 2, 113);
+  ctx.fillText('✕', W - 52, 82);
+  return { id: 'close', x: W - 96, y: 36, w: 90, h: 90 };
+}
+
 class SidePanel {
-  constructor({ interaction, position, onClose }) {
+  constructor({ interaction, position, turn, onClose }) {
     this.project = null;
     this.open = false;
     this.k = 0;
     this.onClose = onClose;
     this.panel = new CanvasPanel({
-      width: 0.76,
-      height: 0.62,
-      px: 760,
-      draw: (ctx, w, h, pn) => this.draw(ctx, w, h, pn),
+      width: 0.86,
+      height: (0.86 * H) / W,
+      px: W,
+      draw: (ctx, w, h, pn) => this.draw(ctx, pn),
       onRegion: (id) => this.click(id),
     });
     this.mesh = this.panel.mesh;
     this.mesh.position.set(...position);
-    this.mesh.lookAt(...HUD.eye);
+    this.mesh.rotation.y = turn;
     this.mesh.visible = false;
     interaction.register(this.mesh);
   }
@@ -44,7 +65,7 @@ class SidePanel {
 
 export class CasePanel extends SidePanel {
   constructor(o) {
-    super({ ...o, position: HUD.casePanel });
+    super({ ...o, position: HUD.casePanel, turn: 0.2 });
     this.scroll = 0;
     this.max = 0;
     this.mesh.userData.ui.onScroll = (dy) => this.move(dy * 0.6);
@@ -60,43 +81,43 @@ export class CasePanel extends SidePanel {
     this.panel.redraw();
   }
   click(id) {
-    if (id === 'up') this.move(-200);
-    else if (id === 'down') this.move(200);
+    if (id === 'up') this.move(-220);
+    else if (id === 'down') this.move(220);
     else super.click(id);
   }
-  draw(ctx, w, h, pn) {
+  draw(ctx, pn) {
     const p = this.project;
     if (!p) return;
-    const close = drawWindow(ctx, w, h, { label: 'Case study', accent: COLORS.lime, hoverClose: pn.isHover('close') });
+    const close = frame(ctx, 'Case Study', '→', pn.isHover('close'));
     ctx.save();
     ctx.beginPath();
-    ctx.rect(36, 100, w - 72, h - 190);
+    ctx.rect(40, 170, 640, 420);
     ctx.clip();
-    ctx.textBaseline = 'top';
     ctx.textAlign = 'left';
-    const top = 108 - this.scroll;
+    ctx.textBaseline = 'top';
+    const top = 174 - this.scroll;
     ctx.fillStyle = '#ffffff';
-    ctx.font = `800 42px ${FONTS.display}`;
-    let y = drawWrapped(ctx, p.title, 36, top, w - 72, 50) + 18;
+    ctx.font = `800 40px ${FONTS.body}`;
+    let y = drawWrapped(ctx, p.title, 48, top, 620, 48) + 20;
     const list = p.sections?.length ? p.sections : [['Overview', p.description || 'Case study coming soon.']];
     list.forEach(([label, text]) => {
       ctx.fillStyle = COLORS.lime;
-      ctx.font = `700 27px ${FONTS.body}`;
-      ctx.fillText(label, 36, y);
+      ctx.font = `700 28px ${FONTS.body}`;
+      ctx.fillText(label, 48, y);
       ctx.fillStyle = '#e4e8ff';
-      ctx.font = `500 25px ${FONTS.body}`;
-      y = drawWrapped(ctx, String(text), 36, y + 40, w - 72, 35) + 26;
+      ctx.font = `500 27px ${FONTS.body}`;
+      y = drawWrapped(ctx, String(text), 48, y + 42, 620, 38) + 28;
     });
     ctx.restore();
-    this.max = Math.max(0, y - top - (h - 200));
-    const buttons = [['up', 'Scroll up', w / 2 - 190], ['down', 'Scroll down', w / 2 + 10]].map(([id, label, x]) => {
-      fillRR(ctx, x, h - 76, 180, 52, 26, pn.isHover(id) ? COLORS.lime : COLORS.navy);
+    this.max = Math.max(0, y - top - 420);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const buttons = [['up', '▲', 250], ['down', '▼', 390]].map(([id, label, x]) => {
+      fillRR(ctx, x, 608, 110, 60, 30, pn.isHover(id) ? COLORS.lime : '#2b3bcf');
       ctx.fillStyle = pn.isHover(id) ? COLORS.ink : '#ffffff';
-      ctx.font = `700 24px ${FONTS.body}`;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(label, x + 90, h - 49);
-      return { id, x, y: h - 76, w: 180, h: 52 };
+      ctx.font = `700 28px ${FONTS.body}`;
+      ctx.fillText(label, x + 55, 640);
+      return { id, x, y: 608, w: 110, h: 60 };
     });
     pn.regions = [close, ...buttons];
   }
@@ -104,25 +125,27 @@ export class CasePanel extends SidePanel {
 
 export class VideoPanel extends SidePanel {
   constructor(o) {
-    super({ ...o, position: HUD.videoPanel });
+    super({ ...o, position: HUD.videoPanel, turn: -0.2 });
     this.video = null;
-    this.screen = new THREE.Mesh(new THREE.PlaneGeometry(0.69, 0.39), new THREE.MeshBasicMaterial({ toneMapped: false }));
-    this.screen.position.set(0, 0.025, 0.003);
-    this.screen.visible = false;
-    this.mesh.add(this.screen);
     this.poster = null;
+    this.clock = 0;
+    const s = 0.86 / W;
+    this.screen = new THREE.Mesh(new THREE.PlaneGeometry(640 * s, 390 * s), new THREE.MeshBasicMaterial({ toneMapped: false }));
+    this.screen.position.set((367 - W / 2) * s, (H / 2 - 370) * s, 0.003);
+    this.screen.visible = false;
+    this.screen.raycast = () => {};
+    this.mesh.add(this.screen);
   }
   setProject(p) {
     this.stop();
     this.poster = null;
     super.setProject(p);
-    if (p.image) {
-      loadImage(p.image).then((img) => {
-        if (this.project !== p) return;
-        this.poster = img;
-        this.panel.redraw();
-      }).catch(() => {});
-    }
+    if (!p.image) return;
+    loadImage(p.image).then((img) => {
+      if (this.project !== p) return;
+      this.poster = img;
+      this.panel.redraw();
+    }).catch(() => {});
   }
   stop() {
     if (this.video) {
@@ -130,7 +153,6 @@ export class VideoPanel extends SidePanel {
       this.video.removeAttribute('src');
       this.video.load();
       this.screen.material.map?.dispose();
-      this.screen.material.map = null;
       this.video = null;
     }
     this.screen.visible = false;
@@ -140,13 +162,11 @@ export class VideoPanel extends SidePanel {
     if (!on) this.video?.pause();
     super.show(on);
   }
-  play() {
+  click(id) {
+    if (id !== 'play') return super.click(id);
     const src = this.project?.video;
     if (!src) return;
-    if (/youtu|vimeo|drive\.google/i.test(src)) {
-      window.open(src, '_blank', 'noopener');
-      return;
-    }
+    if (/youtu|vimeo|drive\.google/i.test(src)) return void window.open(src, '_blank', 'noopener');
     if (!this.video) {
       const v = document.createElement('video');
       v.crossOrigin = 'anonymous';
@@ -163,23 +183,37 @@ export class VideoPanel extends SidePanel {
     if (this.video.paused) this.video.play().catch(() => {});
     else this.video.pause();
   }
-  click(id) {
-    if (id === 'play') this.play();
-    else super.click(id);
+  update(dt) {
+    super.update(dt);
+    this.clock += dt;
+    if (this.video && !this.video.paused && this.clock > 0.25) {
+      this.clock = 0;
+      this.panel.redraw();
+    }
   }
-  draw(ctx, w, h, pn) {
+  draw(ctx, pn) {
     const p = this.project;
     if (!p) return;
-    const close = drawWindow(ctx, w, h, { label: 'Video', accent: COLORS.sky, hoverClose: pn.isHover('close') });
-    fillRR(ctx, 35, 90, w - 70, 390, 16, COLORS.ink);
-    if (this.poster) drawImageCover(ctx, this.poster, 35, 90, w - 70, 390, 16);
+    const close = frame(ctx, 'Video', '▶', pn.isHover('close'));
+    fillRR(ctx, 47, 175, 640, 390, 18, '#05061c');
+    if (this.poster) drawImageCover(ctx, this.poster, 47, 175, 640, 390, 18);
+    const playing = this.video && !this.video.paused;
+    fillRR(ctx, 307, 310, 120, 120, 60, pn.isHover('play') ? '#ffffff' : 'rgba(255,255,255,0.75)');
+    ctx.fillStyle = '#7ab800';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    fillRR(ctx, w / 2 - 150, h - 100, 300, 64, 32, pn.isHover('play') ? '#ffffff' : COLORS.lime);
-    ctx.fillStyle = COLORS.ink;
-    ctx.font = `700 28px ${FONTS.body}`;
-    const playing = this.video && !this.video.paused;
-    ctx.fillText(!p.video ? 'No video yet' : playing ? 'Pause video' : 'Play video', w / 2, h - 67);
-    pn.regions = [close, { id: 'play', x: w / 2 - 150, y: h - 100, w: 300, h: 64 }, { id: 'play', x: 35, y: 90, w: w - 70, h: 390 }];
+    ctx.font = `800 52px ${FONTS.body}`;
+    ctx.fillText(playing ? '❚❚' : '▶', 372, 372);
+    const t = this.video?.currentTime || 0;
+    const ratio = this.video?.duration ? t / this.video.duration : 0;
+    fillRR(ctx, 110, 616, 460, 10, 5, 'rgba(255,255,255,0.3)');
+    fillRR(ctx, 110, 616, Math.max(12, 460 * ratio), 10, 5, COLORS.lime);
+    ctx.fillStyle = COLORS.lime;
+    ctx.font = `700 34px ${FONTS.body}`;
+    ctx.fillText(playing ? '❚❚' : '▶', 70, 622);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = `500 26px ${FONTS.body}`;
+    ctx.fillText(p.video ? `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}` : 'No video', 634, 622);
+    pn.regions = [close, { id: 'play', x: 47, y: 175, w: 640, h: 480 }];
   }
 }

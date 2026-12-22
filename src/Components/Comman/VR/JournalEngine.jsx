@@ -4,17 +4,18 @@ import { Interaction } from './Interaction';
 import { Book } from './Book';
 import { CasePanel, VideoPanel } from './SidePanels';
 import { Environment } from './Environment';
-import { drawJournalCover, drawJournalPage } from './journalArt';
+import { drawJournalPage, drawJournalTab } from './journalArt';
 import { IntroPanel } from './IntroPanel';
 import { MenuHud } from './MenuHud';
 import { Boundary } from './Boundary';
+import { loadImage } from './draw';
 import { loadFonts } from './fonts';
 import { sfx } from './sound';
 
 const FIRST = BOOK.FIXED_LEAVES + 1;
 
 export class JournalEngine {
-  constructor(container, { coverUrl, onStarted, onSessionEnd, onXRError } = {}) {
+  constructor(container, { onStarted, onSessionEnd, onXRError } = {}) {
     Object.assign(this, { container, onStarted, onSessionEnd, onXRError });
     this.started = false;
     this.presence = 1;
@@ -24,7 +25,6 @@ export class JournalEngine {
     this.want = { case: true, video: true };
     this.clock = new THREE.Clock();
     this.head = new THREE.Vector3();
-    this.camZ = 1.2;
 
     const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -44,7 +44,6 @@ export class JournalEngine {
 
     this.book = new Book({
       interaction: this.interaction,
-      coverUrl,
       getIsXR: () => renderer.xr.isPresenting,
       onSelectProject: (p) => {
         this.want = { case: true, video: true };
@@ -61,6 +60,19 @@ export class JournalEngine {
         page.draw();
       });
     };
+
+    this.book.object.scale.setScalar(1.6);
+    this.book.hint.mesh.visible = false;
+    this.book.controls.position.set(0, -0.33, 0.05);
+    this.book.controls.rotation.x = 0;
+    this.book.rightBoard.material.color.set('#24439a');
+    this.book.spine.material.color.set('#1b347c');
+    this.book._drawTab = (ctx, w, h, tab, pn) => drawJournalTab(ctx, w, h, tab, tab.id === this.book.activeCat, pn.isHover('tab'));
+    loadImage(`${process.env.PUBLIC_URL}/vr/cover.jpg`).then((img) => {
+      const cover = this.book.coverTex.image;
+      cover.getContext('2d').drawImage(img, 0, 0, cover.width, cover.height);
+      this.book.coverTex.needsUpdate = true;
+    }).catch(() => {});
 
     const panel = (Type, key) => new Type({ interaction: this.interaction, onClose: () => this._toggle(key) });
     this.casePanel = panel(CasePanel, 'case');
@@ -90,11 +102,6 @@ export class JournalEngine {
         },
       });
       this.scene.add(this.env.group);
-      if (!coverUrl) {
-        const cover = this.book.coverTex.image;
-        drawJournalCover(cover.getContext('2d'), cover.width, cover.height);
-        this.book.coverTex.needsUpdate = true;
-      }
     });
 
     this._onResize = () => this.resize();
@@ -197,8 +204,9 @@ export class JournalEngine {
     const h = this.container.clientHeight || window.innerHeight;
     this.renderer.setSize(w, h);
     this.camera.aspect = w / h;
-    const tan = Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2));
-    this.camZ = -1 + Math.max(2.2, 1.5 / (tan * this.camera.aspect));
+    const aspect = w / h;
+    const visible = aspect >= 16 / 9 ? 4.07 / aspect : aspect >= 1.45 ? 2.29 : 3.4 / aspect;
+    this.camera.fov = THREE.MathUtils.radToDeg(2 * Math.atan(visible / 4.4));
     this.camera.updateProjectionMatrix();
   }
 
@@ -207,21 +215,30 @@ export class JournalEngine {
     const t = this.clock.elapsedTime;
     const xr = this.renderer.xr.isPresenting;
     if (!xr) {
-      const n = this.interaction.mouse.ndc;
-      this.camera.position.set(n.x * 0.14, 1.5 + n.y * 0.06, this.camZ);
-      this.camera.lookAt(0, 1.4, -1);
+      this.camera.position.set(0, 1.5, 1.2);
+      this.camera.rotation.set(0, 0, 0);
     }
     const cam = xr ? this.renderer.xr.getCamera() : this.camera;
     cam.updateMatrixWorld();
     cam.getWorldPosition(this.head);
     const outside = this.boundary.update(dt, t, this.head, xr);
     this.presence += ((outside ? 0 : 1) - this.presence) * Math.min(1, dt * 5);
+    this.boundary.group.visible = xr;
     this.content.visible = this.presence > 0.02;
     if (outside) this.videoPanel.video?.pause();
 
     this.interaction.update(dt);
-    this.env?.update(dt, t);
     this.book.update(dt, t);
+    const closed = 1 - Math.min(1, this.book.leaves[0].theta / Math.PI);
+    this.book.object.rotation.set(0, -0.15 * closed, 0.1 * closed);
+    const gap = Math.min(0.095, 0.46 / Math.max(1, this.book.tabs.length));
+    this.book.tabs.forEach((tab, i) => {
+      const { mesh } = tab.panel;
+      mesh.position.set(BOOK.W + 0.018 + tab.curX * 0.5, 0.18 - i * gap, 0.012);
+      mesh.rotation.z = -Math.PI / 2;
+      mesh.scale.multiplyScalar(Math.min(0.6, gap / 0.16));
+    });
+    this.env?.update(dt, t, this.book.c > 0, xr);
     this._syncPanels();
     this.casePanel.update(dt);
     this.videoPanel.update(dt);
